@@ -105,10 +105,10 @@ class FullBayesianMethod:
         self.w2 = w1 + delta_w
         self.w = w
         self.g1 = self.g2 = 5/np.pi
-        #self.phi = random.uniform(0,2*np.pi)
         self.measure_list = measure_list
         self.tlist = tlist
-        self.phi_space = np.linspace(0,2*np.pi,num = PHI_SPACE_SIZE,endpoint=False)
+        phi_0 = random.uniform(0,2*np.pi)
+        self.phi_space = np.linspace(phi_0,phi_0 + 2*np.pi,num = PHI_SPACE_SIZE,endpoint=False)
 
     def success_proba(self,g,w,phi,t):
         delta_t = self.tlist[1] - self.tlist[0]
@@ -127,11 +127,9 @@ class FullBayesianMethod:
             likelihood1 = self.likelihood_ratio(self.g1,self.w1,phi_k)
             if likelihood1 > max_likelihood_1:
                 max_likelihood_1 = likelihood1
-                max_phi_1 = phi_k
             likelihood2 = self.likelihood_ratio(self.g2,self.w2,phi_k)
             if likelihood2 > max_likelihood_2:
                 max_likelihood_2 = likelihood2
-                max_phi_2 = phi_k
         if max_likelihood_1 > max_likelihood_2:
             return self.w1 == self.w
         else:
@@ -142,40 +140,66 @@ class CorrelationMethod:
     def __init__(self,w1,delta_w,w,measure_list_w,tlist,PHI_SPACE_SIZE,noise):
         self.w1 = w1
         self.w2 = w1 + delta_w
-        self.w = random.choice([self.w1,self.w2])
+        self.w = w
         self.g1 = self.g2 = 5/np.pi
-        self.phi = random.uniform(0,2*np.pi)
         self.measure_list_w = measure_list_w
         self.tlist = tlist
-        self.phi_space = np.linspace(0,2*np.pi,num = PHI_SPACE_SIZE,endpoint=False)
+        phi_0 = random.uniform(0,2*np.pi)
+        self.phi_space = np.linspace(phi_0,phi_0 + 2*np.pi,num = PHI_SPACE_SIZE,endpoint=False)
         self.noise = noise
         self.k = 1
 
-    def correlation_vectors(self,measure_list):
+    def correlation_vector(self,measure_list):
         for idx,element in enumerate(measure_list):
             if element == 0:
                 measure_list[idx] = -1
         Ck = []
-        size = len(measure_list)
-        for idx, _ in enumerate(measure_list):
-            Ck.append(measure_list[idx]*measure_list[(idx+self.k)%size])
+        for idx, _ in enumerate(measure_list[:-1]):
+            Ck.append(measure_list[idx]*measure_list[(idx+self.k)])
         return Ck
+
+    def average_correlation_vector(self):
+        Cwlist_1 = []
+        Cwlist_2 = []
+        for phi_k in self.phi_space:
+            measure_list_1 = SpinProbe(self.g1,self.w1,phi_k).get_measures(self.tlist,self.noise)
+            measure_list_2 = SpinProbe(self.g2,self.w2,phi_k).get_measures(self.tlist,self.noise)
+
+            correlation_vector1 = self.correlation_vector(measure_list_1)
+            correlation_vector2 = self.correlation_vector(measure_list_2)
+
+            Cwlist_1.append(correlation_vector1)
+            Cwlist_2.append(correlation_vector2)
+        Cw1 = []
+        Cw2 = []
+        for i in range(len(self.measure_list_w)-1):
+            sum1 = 0
+            sum2 = 0
+            for j in range(len(Cwlist_1)):
+                sum1 += Cwlist_1[j][i]
+                sum2 += Cwlist_2[j][i]
+            Cw1.append(sum1 / len(Cwlist_1))
+            Cw2.append(sum2 / len(Cwlist_2))
+        return Cw1,Cw2
+
+
 
     def correlation_discrimination(self):
         D1_min = np.inf
         D2_min = np.inf
+        correlation_vector_unk = self.correlation_vector(self.measure_list_w)
         for phi_k in self.phi_space:
-            measure_list_w1 = SpinProbe(self.g1,self.w1,phi_k).get_measures(self.tlist,self.noise)
-            measure_list_w2 = SpinProbe(self.g2,self.w2,phi_k).get_measures(self.tlist,self.noise)
-            correlation_vector_unk = self.correlation_vectors(self.measure_list_w)
-            correlation_vector_1 = self.correlation_vectors(measure_list_w1)
-            correlation_vector_2 = self.correlation_vectors(measure_list_w2)
+            measure_list_1 = SpinProbe(self.g1,self.w1,phi_k).get_measures(self.tlist,self.noise)
+            measure_list_2 = SpinProbe(self.g2,self.w2,phi_k).get_measures(self.tlist,self.noise)
+            correlation_vector_1 = self.correlation_vector(measure_list_1)
+            correlation_vector_2 = self.correlation_vector(measure_list_2)
             D1 = np.linalg.norm(np.subtract(correlation_vector_unk,correlation_vector_1))
             D2 = np.linalg.norm(np.subtract(correlation_vector_unk,correlation_vector_2))
             if D1 < D1_min:
                 D1_min = D1
             if D2 < D2_min:
                 D2_min = D2
+
         if D1_min < D2_min:
             return self.w == self.w1
         else:
@@ -213,13 +237,13 @@ class DeepLearningMethod:
 
     def create_data_set(self,MODE,tlist):
         X = []
-        for _ in range(self.dataset_size):
+        for _ in range(self.dataset_size//2):
             phi = random.uniform(0,2*np.pi)
             NewProbe = SpinProbe(self.g1,self.w1,phi)
             X.append(NewProbe.get_measures(tlist,MODE))
-        for _ in range(self.dataset_size):
+        for _ in range(self.dataset_size//2):
             phi = random.uniform(0,2*np.pi)
             NewProbe = SpinProbe(self.g2,self.w2,phi)
             X.append(NewProbe.get_measures(tlist,MODE))
-        y = [0 for _ in range(self.dataset_size)] + [1 for _ in range(self.dataset_size)]
+        y = [0 for _ in range(self.dataset_size//2)] + [1 for _ in range(self.dataset_size//2)] #w1=0 et w2=1
         return X , y
